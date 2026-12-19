@@ -1,0 +1,24 @@
+# Build output
+bin/
+obj/
+TestResults/
+*.trx
+coverage*.xml
+artifacts/
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Secrets (never commit)
+.env
+*.secrets.json
+
+# Agent scratch space
+.superpowers/
+
+# Restored packages from vendor/ (the .nupkg files themselves are committed)
+packages/

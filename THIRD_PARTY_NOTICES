@@ -1,0 +1,53 @@
+Pattisoft.Signalbox.Server — third-party notices
+================================================
+
+This package is proprietary software (see LICENSE). It ships with the
+dependencies below. Packages used only to test are marked [test]; they are not
+shipped. Pattisoft.Signalbox.Evaluation is Pattisoft's own engine, packed from
+signalbox-api and vendored in vendor/.
+
+--------------------------------------------------------------------------------
+OpenFeature
+  Licence:   Apache-2.0
+  Copyright: OpenFeature Authors
+  Project:   https://github.com/open-feature/dotnet-sdk
+
+Microsoft.Extensions.Logging.Abstractions (dependency of OpenFeature)
+  Licence:   MIT
+  Copyright: Copyright (c) .NET Foundation and Contributors
+  Project:   https://github.com/dotnet/runtime
+
+AwesomeAssertions [test]
+  Licence:   Apache-2.0
+  Copyright: Copyright (c) Dennis Doomen, Jonas Nyrup and the AwesomeAssertions contributors
+  Project:   https://github.com/AwesomeAssertions/AwesomeAssertions
+
+coverlet.collector [test]
+  Licence:   MIT
+  Copyright: Copyright (c) 2018 Toni Solarin-Sodara
+  Project:   https://github.com/coverlet-coverage/coverlet
+
+Microsoft.Extensions.TimeProvider.Testing [test]
+  Licence:   MIT
+  Copyright: Copyright (c) .NET Foundation and Contributors
+  Project:   https://github.com/dotnet/extensions
+
+Microsoft.NET.Test.Sdk [test]
+  Licence:   MIT
+  Copyright: Copyright (c) Microsoft Corporation
+  Project:   https://github.com/microsoft/vstest
+
+NUnit [test]
+  Licence:   MIT
+  Copyright: Copyright (c) Charlie Poole, Rob Prouse
+  Project:   https://github.com/nunit/nunit
+
+NUnit.Analyzers [test]
+  Licence:   MIT
+  Copyright: Copyright (c) NUnit Project
+  Project:   https://github.com/nunit/nunit.analyzers
+
+NUnit3TestAdapter [test]
+  Licence:   MIT
+  Copyright: Copyright (c) Charlie Poole, Terje Sandstrom
+  Project:   https://github.com/nunit/nunit3-vs-adapter

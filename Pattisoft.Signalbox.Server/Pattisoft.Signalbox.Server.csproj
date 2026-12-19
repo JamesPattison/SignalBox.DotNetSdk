@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Pattisoft.Signalbox.Server</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Pattisoft</Authors>
+    <Company>Pattisoft</Company>
+    <Description>The OpenFeature server provider for Signalbox: downloads the environment's flags with a server key and evaluates them locally.</Description>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenFeature" />
+    <PackageReference Include="Pattisoft.Signalbox.Evaluation" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\LICENSE" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Pattisoft.Signalbox.Server.Tests" />
+  </ItemGroup>
+
+</Project>

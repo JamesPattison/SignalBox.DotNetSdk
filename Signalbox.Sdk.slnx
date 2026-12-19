@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Pattisoft.Signalbox.Server/Pattisoft.Signalbox.Server.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/Pattisoft.Signalbox.Server.Tests/Pattisoft.Signalbox.Server.Tests.csproj" />
+  </Folder>
+</Solution>
