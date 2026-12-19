@@ -3,7 +3,7 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>Pattisoft.Signalbox.Server</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Authors>Pattisoft</Authors>
     <Company>Pattisoft</Company>
     <Description>The OpenFeature server provider for Signalbox: downloads the environment's flags with a server key and evaluates them locally.</Description>

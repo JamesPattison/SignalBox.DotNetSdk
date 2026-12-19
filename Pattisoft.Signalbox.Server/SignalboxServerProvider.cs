@@ -29,7 +29,8 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
     private readonly TimeProvider _time;
-    private readonly CancellationTokenSource _stopping = new();
+    private CancellationTokenSource _stopping = new();
+    private bool _disposed;
     private readonly Poller _poller;
     private readonly ChangeListener? _listener;
     private readonly List<Task> _background = [];
@@ -76,6 +77,11 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        lock (_background)
+        {
+            _disposed = true;
+        }
+
         await StopAsync().ConfigureAwait(false);
         _stopping.Dispose();
         if (_ownsHttp)
@@ -127,19 +133,37 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Starts polling and streaming, once. After <see cref="ShutdownAsync"/> (OpenFeature shuts a provider down when
+    /// another replaces it) a new <see cref="InitializeAsync"/> starts them again; after disposal, never.
+    /// </summary>
     private void StartBackground()
     {
         lock (_background)
         {
-            if (_background.Count > 0 || _stopping.IsCancellationRequested)
+            if (_disposed)
             {
                 return;
             }
 
-            _background.Add(Task.Run(() => _poller.RunAsync(_stopping.Token), CancellationToken.None));
+            if (_stopping.IsCancellationRequested)
+            {
+                _stopping.Dispose();
+                _stopping = new CancellationTokenSource();
+                _background.Clear();
+                _stale = false;
+            }
+
+            if (_background.Count > 0)
+            {
+                return;
+            }
+
+            var stopping = _stopping.Token;
+            _background.Add(Task.Run(() => _poller.RunAsync(stopping), CancellationToken.None));
             if (_listener is not null)
             {
-                _background.Add(Task.Run(() => _listener.RunAsync(_stopping.Token), CancellationToken.None));
+                _background.Add(Task.Run(() => _listener.RunAsync(stopping), CancellationToken.None));
             }
         }
     }
@@ -204,15 +228,17 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
 
     private async Task StopAsync()
     {
-        if (!_stopping.IsCancellationRequested)
-        {
-            await _stopping.CancelAsync().ConfigureAwait(false);
-        }
-
+        CancellationTokenSource stopping;
         Task[] background;
         lock (_background)
         {
+            stopping = _stopping;
             background = [.. _background];
+        }
+
+        if (!stopping.IsCancellationRequested)
+        {
+            await stopping.CancelAsync().ConfigureAwait(false);
         }
 
         await Task.WhenAll(background).ConfigureAwait(false);

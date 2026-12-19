@@ -103,4 +103,23 @@ public sealed class ProviderPollingTests
         context.Handler.StreamRequests.Should().Be(1);
         stream.Abandoned.Should().BeTrue("the open stream is closed");
     }
+
+    [Test]
+    public async Task Initialize_AfterShutdown_ShouldRefreshAgain()
+    {
+        // Arrange: OpenFeature shuts a provider down when another replaces it, and initializes it again if it comes back.
+        await using var context = await StartAsync(handler => handler.ThenStatus(HttpStatusCode.NotModified));
+        await context.Provider.ShutdownAsync();
+        context.Handler.ThenSnapshot(DemoSnapshotEdits.CheckoutOffAndDashboardDeleted(), DemoSnapshotEdits.ChangedVersion);
+
+        var pollTimersBefore = context.Time.TimersCreated(PollInterval);
+
+        // Act
+        await context.Provider.InitializeAsync(EvaluationContext.Empty);
+        context.Handler.ThenStatus(HttpStatusCode.NotModified);
+        await context.Time.AdvancePastTimerAsync(PollInterval, occurrence: pollTimersBefore + 1);
+
+        // Assert
+        await Eventually.HoldsAsync(() => context.Handler.SnapshotRequests == 3, "polling runs again after re-initialization");
+    }
 }

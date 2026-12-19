@@ -6,6 +6,12 @@ All notable changes to `Pattisoft.Signalbox.Server` are recorded here. The forma
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
+### Fixed
+
+- A provider initialized again after a shutdown (as when an application sets it back as the OpenFeature provider) polls and streams again; it used to report Ready and never refresh. (#0004)
+
 ## [0.1.0] - 2026-12-19
 
 ### Added
