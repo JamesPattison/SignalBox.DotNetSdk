@@ -7,6 +7,7 @@ using Pattisoft.Signalbox.Server.Evaluation;
 using Pattisoft.Signalbox.Server.Http;
 using Pattisoft.Signalbox.Server.Refresh;
 using Signalbox.Evaluation;
+using Signalbox.Evaluation.Model;
 
 namespace Pattisoft.Signalbox.Server;
 
@@ -14,6 +15,9 @@ namespace Pattisoft.Signalbox.Server;
 /// The OpenFeature server provider for Signalbox. It downloads the environment's snapshot with a server key and
 /// evaluates every flag locally, so a lookup never waits on the network. If the first download fails, every flag
 /// serves the caller's default with <c>PROVIDER_NOT_READY</c> and the download is retried each poll interval.
+/// It polls with ETags and, when streaming, polls at once on a change notice. A new snapshot emits
+/// <c>PROVIDER_CONFIGURATION_CHANGED</c>; a failed poll keeps serving the last snapshot and emits
+/// <c>PROVIDER_STALE</c> once, then <c>PROVIDER_READY</c> on recovery.
 /// </summary>
 public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
 {
@@ -26,8 +30,11 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
     private readonly bool _ownsHttp;
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _stopping = new();
+    private readonly Poller _poller;
+    private readonly ChangeListener? _listener;
+    private readonly List<Task> _background = [];
     private volatile SnapshotState? _current;
-    private Task? _refresh;
+    private bool _stale;
 
     /// <summary>Creates the provider. Throws <see cref="ArgumentException"/> for unusable options; nothing is fetched yet.</summary>
     public SignalboxServerProvider(SignalboxServerOptions options)
@@ -39,6 +46,10 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
         _http = options.HttpClient ?? new HttpClient();
         _time = options.TimeProvider ?? TimeProvider.System;
         _snapshots = new SnapshotClient(_http, options.BaseUrl, options.ServerKey, options.RequestTimeout, _time);
+        _poller = new Poller(options.PollInterval, _time, PollAsync);
+        _listener = options.Streaming
+            ? new ChangeListener(_http, options.BaseUrl, options.ServerKey, _time, () => _current?.Snapshot.Version, _poller.RequestPoll)
+            : null;
     }
 
     /// <inheritdoc />
@@ -52,7 +63,7 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
     {
         var first = await _snapshots.FetchAsync(etag: null, cancellationToken).ConfigureAwait(false);
         Apply(first, announce: false);
-        _refresh ??= Task.Run(() => RefreshLoopAsync(_stopping.Token), CancellationToken.None);
+        StartBackground();
         if (_current is null)
         {
             throw new ProviderNotReadyException("Signalbox: the first snapshot download failed; retrying every poll interval.");
@@ -116,44 +127,80 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
         }
     }
 
-    [SuppressMessage("Design", "CA1031", Justification = "Background refresh must never crash the host.")]
-    private async Task RefreshLoopAsync(CancellationToken stopping)
+    private void StartBackground()
     {
-        while (!stopping.IsCancellationRequested)
+        lock (_background)
         {
-            try
-            {
-                await Task.Delay(_options.PollInterval, _time, stopping).ConfigureAwait(false);
-                Apply(await _snapshots.FetchAsync(_current?.ETag, stopping).ConfigureAwait(false), announce: true);
-            }
-            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            if (_background.Count > 0 || _stopping.IsCancellationRequested)
             {
                 return;
             }
-            catch (Exception)
+
+            _background.Add(Task.Run(() => _poller.RunAsync(_stopping.Token), CancellationToken.None));
+            if (_listener is not null)
             {
-                // Keep serving the last snapshot and try again next interval.
+                _background.Add(Task.Run(() => _listener.RunAsync(_stopping.Token), CancellationToken.None));
             }
         }
     }
 
+    private async Task PollAsync(CancellationToken stopping) =>
+        Apply(await _snapshots.FetchAsync(_current?.ETag, stopping).ConfigureAwait(false), announce: true);
+
+    /// <summary>Applies one fetch result. Called by start-up, then only by the poller, so never concurrently.</summary>
     private void Apply(SnapshotFetchResult result, bool announce)
     {
-        if (result is not { Outcome: SnapshotFetchOutcome.Updated, Snapshot: { } snapshot })
+        var previous = _current;
+        switch (result)
         {
+            case { Outcome: SnapshotFetchOutcome.Updated, Snapshot: { } snapshot }:
+                _current = new SnapshotState(snapshot, result.ETag);
+                if (announce)
+                {
+                    AnnounceUpdate(previous, snapshot);
+                }
+
+                break;
+            case { Outcome: SnapshotFetchOutcome.NotModified }:
+                Recover(announce);
+                break;
+            default:
+                if (announce && previous is not null && !_stale)
+                {
+                    _stale = true;
+                    Emit(ProviderEventTypes.ProviderStale);
+                }
+
+                break;
+        }
+    }
+
+    private void AnnounceUpdate(SnapshotState? previous, FlagSnapshot snapshot)
+    {
+        if (previous is null)
+        {
+            Emit(ProviderEventTypes.ProviderReady);
             return;
         }
 
-        var wasReady = _current is not null;
-        _current = new SnapshotState(snapshot, result.ETag);
-        if (announce && !wasReady)
+        Recover(announce: true);
+        if (previous.Snapshot.Version != snapshot.Version)
         {
+            Emit(ProviderEventTypes.ProviderConfigurationChanged, ChangedFlags.Between(previous.Snapshot, snapshot));
+        }
+    }
+
+    private void Recover(bool announce)
+    {
+        if (announce && _stale)
+        {
+            _stale = false;
             Emit(ProviderEventTypes.ProviderReady);
         }
     }
 
-    private void Emit(ProviderEventTypes type) =>
-        EventChannel.Writer.TryWrite(new ProviderEventPayload { Type = type, ProviderName = ProviderName });
+    private void Emit(ProviderEventTypes type, List<string>? flagsChanged = null) =>
+        EventChannel.Writer.TryWrite(new ProviderEventPayload { Type = type, ProviderName = ProviderName, FlagsChanged = flagsChanged });
 
     private async Task StopAsync()
     {
@@ -162,9 +209,12 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
             await _stopping.CancelAsync().ConfigureAwait(false);
         }
 
-        if (_refresh is { } refresh)
+        Task[] background;
+        lock (_background)
         {
-            await refresh.ConfigureAwait(false);
+            background = [.. _background];
         }
+
+        await Task.WhenAll(background).ConfigureAwait(false);
     }
 }

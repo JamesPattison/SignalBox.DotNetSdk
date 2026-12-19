@@ -25,7 +25,7 @@ public sealed class ProviderStartupTests
         await setProvider.Should().NotThrowAsync("the provider never throws into the application");
         var whileDown = await client.GetBooleanDetailsAsync(DemoSnapshot.CheckoutFlagKey, false, Bob);
         var statusWhileDown = client.ProviderStatus;
-        context.Time.Advance(TimeSpan.FromSeconds(30));
+        await context.Time.AdvancePastTimerAsync(TimeSpan.FromSeconds(30), occurrence: 1);
         await Eventually.HoldsAsync(() => client.ProviderStatus == ProviderStatus.Ready, "the provider becomes Ready after a successful retry");
         var afterRecovery = await client.GetBooleanDetailsAsync(DemoSnapshot.CheckoutFlagKey, false, Bob);
 

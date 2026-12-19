@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Time.Testing;
+using OpenFeature.Model;
 using Pattisoft.Signalbox.Server.Tests.Fakes;
 
 namespace Pattisoft.Signalbox.Server.Tests;
@@ -28,10 +28,22 @@ internal sealed class ProviderTestContext : IAsyncDisposable
     public FakeSignalboxHandler Handler { get; } = new();
 
     /// <summary>The fake clock; advancing it runs the provider's timers.</summary>
-    public FakeTimeProvider Time { get; } = new();
+    public RecordingTimeProvider Time { get; } = new();
 
     /// <summary>The provider under test.</summary>
     public SignalboxServerProvider Provider { get; }
+
+    /// <summary>The provider's events so far, oldest first; reading removes them.</summary>
+    public List<ProviderEventPayload> TakeEvents()
+    {
+        var events = new List<ProviderEventPayload>();
+        while (Provider.GetEventChannel().Reader.TryRead(out var item))
+        {
+            events.Add((ProviderEventPayload)item);
+        }
+
+        return events;
+    }
 
     public async ValueTask DisposeAsync()
     {

@@ -4,15 +4,21 @@ using System.Net.Http.Headers;
 namespace Pattisoft.Signalbox.Server.Tests.Fakes;
 
 /// <summary>
-/// Stands in for the Signalbox API: answers <c>/sdk/v1/snapshot</c> from a queue of replies (repeating the last one
-/// when the queue runs dry) and records every request it sees.
+/// Stands in for the Signalbox API. <c>/sdk/v1/snapshot</c> is answered from a queue of replies (repeating the last
+/// one when the queue runs dry); <c>/sdk/v1/stream</c> from a queue of stream replies (an open, silent stream when the
+/// queue is empty). Every request is recorded, and every stream body handed out is kept in <see cref="Streams"/>.
 /// </summary>
 internal sealed class FakeSignalboxHandler : HttpMessageHandler
 {
-    private readonly Queue<Func<HttpRequestMessage, HttpResponseMessage>> _snapshotReplies = new();
+    internal const string SnapshotPath = "/sdk/v1/snapshot";
+    internal const string StreamPath = "/sdk/v1/stream";
+
+    private readonly Queue<Func<HttpRequestMessage, Task<HttpResponseMessage>>> _snapshotReplies = new();
+    private readonly Queue<Func<HttpResponseMessage>> _streamReplies = new();
     private readonly List<SeenRequest> _requests = [];
+    private readonly List<FakeEventStream> _streams = [];
     private readonly Lock _gate = new();
-    private Func<HttpRequestMessage, HttpResponseMessage> _lastSnapshotReply = _ => throw new HttpRequestException("No reply queued.");
+    private Func<HttpRequestMessage, Task<HttpResponseMessage>> _lastSnapshotReply = _ => throw new HttpRequestException("No reply queued.");
 
     /// <summary>Every request received, in order.</summary>
     public IReadOnlyList<SeenRequest> Requests
@@ -26,8 +32,26 @@ internal sealed class FakeSignalboxHandler : HttpMessageHandler
         }
     }
 
-    /// <summary>Queues the next reply to a snapshot request.</summary>
-    public FakeSignalboxHandler ThenSnapshot(Func<HttpRequestMessage, HttpResponseMessage> reply)
+    /// <summary>Every stream body handed out, in order.</summary>
+    public IReadOnlyList<FakeEventStream> Streams
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _streams];
+            }
+        }
+    }
+
+    /// <summary>How many snapshot requests arrived.</summary>
+    public int SnapshotRequests => Requests.Count(request => request.Path == SnapshotPath);
+
+    /// <summary>How many stream requests arrived.</summary>
+    public int StreamRequests => Requests.Count(request => request.Path == StreamPath);
+
+    /// <summary>Queues the next reply to a snapshot request; it may wait, to hold a poll in flight.</summary>
+    public FakeSignalboxHandler ThenSnapshotAsync(Func<HttpRequestMessage, Task<HttpResponseMessage>> reply)
     {
         lock (_gate)
         {
@@ -37,6 +61,9 @@ internal sealed class FakeSignalboxHandler : HttpMessageHandler
         return this;
     }
 
+    /// <summary>Queues the next reply to a snapshot request.</summary>
+    public FakeSignalboxHandler ThenSnapshot(Func<HttpRequestMessage, HttpResponseMessage> reply) => ThenSnapshotAsync(request => Task.FromResult(reply(request)));
+
     /// <summary>Queues a 200 with <paramref name="body"/> and a weak ETag of <paramref name="version"/>.</summary>
     public FakeSignalboxHandler ThenSnapshot(byte[] body, long version) => ThenSnapshot(_ => SnapshotResponse(body, version));
 
@@ -45,6 +72,29 @@ internal sealed class FakeSignalboxHandler : HttpMessageHandler
 
     /// <summary>Queues a bare status code.</summary>
     public FakeSignalboxHandler ThenStatus(HttpStatusCode status) => ThenSnapshot(_ => new HttpResponseMessage(status));
+
+    /// <summary>Queues an open event stream for the next stream request and returns it.</summary>
+    public FakeEventStream ThenStream()
+    {
+        var stream = new FakeEventStream();
+        lock (_gate)
+        {
+            _streamReplies.Enqueue(() => StreamResponse(stream));
+        }
+
+        return stream;
+    }
+
+    /// <summary>Queues a bare status code for the next stream request.</summary>
+    public FakeSignalboxHandler ThenStreamStatus(HttpStatusCode status)
+    {
+        lock (_gate)
+        {
+            _streamReplies.Enqueue(() => new HttpResponseMessage(status));
+        }
+
+        return this;
+    }
 
     /// <summary>A 200 snapshot response, as the API sends it.</summary>
     public static HttpResponseMessage SnapshotResponse(byte[] body, long version)
@@ -57,18 +107,29 @@ internal sealed class FakeSignalboxHandler : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        Func<HttpRequestMessage, HttpResponseMessage> reply;
         lock (_gate)
         {
             _requests.Add(SeenRequest.From(request));
-            if (_snapshotReplies.TryDequeue(out var next))
+            if (request.RequestUri!.AbsolutePath == StreamPath)
             {
-                _lastSnapshotReply = next;
+                var reply = _streamReplies.TryDequeue(out var next) ? next : () => StreamResponse(new FakeEventStream());
+                return Task.FromResult(reply());
             }
 
-            reply = _lastSnapshotReply;
-        }
+            if (_snapshotReplies.TryDequeue(out var nextSnapshot))
+            {
+                _lastSnapshotReply = nextSnapshot;
+            }
 
-        return Task.FromResult(reply(request));
+            return _lastSnapshotReply(request);
+        }
+    }
+
+    private HttpResponseMessage StreamResponse(FakeEventStream stream)
+    {
+        _streams.Add(stream);
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) };
+        response.Content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
+        return response;
     }
 }
