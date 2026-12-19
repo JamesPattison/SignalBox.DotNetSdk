@@ -18,6 +18,15 @@ public sealed class SignalboxServerOptions
     /// <summary>How long one snapshot request may take. 10 seconds by default.</summary>
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// Whether to report how often each flag is read, so the admin can show flags nobody reads any more. Counts only,
+    /// never context. On by default.
+    /// </summary>
+    public bool SendUsage { get; init; } = true;
+
+    /// <summary>How often usage is reported. At least one second; 60 seconds by default.</summary>
+    public TimeSpan UsageInterval { get; init; } = TimeSpan.FromSeconds(60);
+
     /// <summary>The HTTP client to use. The provider makes and owns one when this is null.</summary>
     public HttpClient? HttpClient { get; init; }
 
@@ -40,6 +49,11 @@ public sealed class SignalboxServerOptions
         if (PollInterval < TimeSpan.FromSeconds(1))
         {
             throw new ArgumentOutOfRangeException(nameof(PollInterval), PollInterval, "PollInterval must be at least one second.");
+        }
+
+        if (UsageInterval < TimeSpan.FromSeconds(1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(UsageInterval), UsageInterval, "UsageInterval must be at least one second.");
         }
 
         if (RequestTimeout <= TimeSpan.Zero)

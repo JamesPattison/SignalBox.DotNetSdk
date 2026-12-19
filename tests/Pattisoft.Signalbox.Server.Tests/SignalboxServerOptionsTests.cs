@@ -21,6 +21,32 @@ public sealed class SignalboxServerOptionsTests
     }
 
     [Test]
+    public void Options_UsageIntervalBelowOneSecond_ShouldThrow()
+    {
+        // Arrange
+        var options = new SignalboxServerOptions { BaseUrl = ProviderTestContext.TestBaseUrl, ServerKey = SecretServerKey, UsageInterval = TimeSpan.FromMilliseconds(999) };
+
+        // Act
+        var construct = () => new SignalboxServerProvider(options);
+
+        // Assert
+        construct.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(SignalboxServerOptions.UsageInterval));
+    }
+
+    [Test]
+    public void Options_UsageDefaults_ShouldBeOnEvery60Seconds()
+    {
+        // Arrange
+        var options = new SignalboxServerOptions { BaseUrl = ProviderTestContext.TestBaseUrl, ServerKey = SecretServerKey };
+
+        // Act
+        var defaults = (options.SendUsage, options.UsageInterval);
+
+        // Assert
+        defaults.Should().Be((true, TimeSpan.FromSeconds(60)));
+    }
+
+    [Test]
     public void Constructor_WithDefaults_ShouldUseSpecDefaults()
     {
         // Arrange

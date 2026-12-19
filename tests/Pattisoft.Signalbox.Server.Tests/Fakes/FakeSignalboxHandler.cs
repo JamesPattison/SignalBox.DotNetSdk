@@ -12,11 +12,14 @@ internal sealed class FakeSignalboxHandler : HttpMessageHandler
 {
     internal const string SnapshotPath = "/sdk/v1/snapshot";
     internal const string StreamPath = "/sdk/v1/stream";
+    internal const string UsagePath = "/sdk/v1/usage";
 
     private readonly Queue<Func<HttpRequestMessage, Task<HttpResponseMessage>>> _snapshotReplies = new();
     private readonly Queue<Func<HttpResponseMessage>> _streamReplies = new();
     private readonly List<SeenRequest> _requests = [];
     private readonly List<FakeEventStream> _streams = [];
+    private readonly Queue<HttpStatusCode> _usageReplies = new();
+    private readonly List<UsageReport> _usageReports = [];
     private readonly Lock _gate = new();
     private Func<HttpRequestMessage, Task<HttpResponseMessage>> _lastSnapshotReply = _ => throw new HttpRequestException("No reply queued.");
 
@@ -42,6 +45,29 @@ internal sealed class FakeSignalboxHandler : HttpMessageHandler
                 return [.. _streams];
             }
         }
+    }
+
+    /// <summary>Every usage report received, in order. Usage reports are kept out of <see cref="Requests"/>.</summary>
+    public IReadOnlyList<UsageReport> UsageReports
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _usageReports];
+            }
+        }
+    }
+
+    /// <summary>Queues the status of the next usage report; 202 when none is queued.</summary>
+    public FakeSignalboxHandler ThenUsageStatus(HttpStatusCode status)
+    {
+        lock (_gate)
+        {
+            _usageReplies.Enqueue(status);
+        }
+
+        return this;
     }
 
     /// <summary>How many snapshot requests arrived.</summary>
@@ -107,6 +133,16 @@ internal sealed class FakeSignalboxHandler : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (request.RequestUri!.AbsolutePath == UsagePath)
+        {
+            var body = request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult();
+            lock (_gate)
+            {
+                _usageReports.Add(UsageReport.From(request, body));
+                return Task.FromResult(new HttpResponseMessage(_usageReplies.TryDequeue(out var status) ? status : HttpStatusCode.Accepted));
+            }
+        }
+
         lock (_gate)
         {
             _requests.Add(SeenRequest.From(request));

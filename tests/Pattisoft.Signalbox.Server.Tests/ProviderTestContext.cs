@@ -12,13 +12,15 @@ internal sealed class ProviderTestContext : IAsyncDisposable
     /// <summary>The fake API's base URL.</summary>
     public static readonly Uri TestBaseUrl = new("http://signalbox.test/");
 
-    public ProviderTestContext(bool streaming = false)
+    public ProviderTestContext(bool streaming = false, bool sendUsage = true, TimeSpan? usageInterval = null)
     {
         Provider = new SignalboxServerProvider(new SignalboxServerOptions
         {
             BaseUrl = TestBaseUrl,
             ServerKey = TestServerKey,
             Streaming = streaming,
+            SendUsage = sendUsage,
+            UsageInterval = usageInterval ?? TimeSpan.FromSeconds(60),
             HttpClient = new HttpClient(Handler),
             TimeProvider = Time,
         });

@@ -12,7 +12,7 @@ Pack it and add the folder as a local NuGet source:
 dotnet pack Pattisoft.Signalbox.Server -c Release -o artifacts
 # in your service: a nuget.config source pointing at that folder (and one for this repository's vendor/,
 # which holds Pattisoft.Signalbox.Evaluation), then
-dotnet add package Pattisoft.Signalbox.Server --version 0.1.0
+dotnet add package Pattisoft.Signalbox.Server --version 0.2.0
 ```
 
 The Signalbox samples (`signalbox-samples/dotnet-api`) vendor both `.nupkg` files this way.
@@ -44,6 +44,16 @@ var newCheckout = await flags.GetBooleanValueAsync("new-checkout", false, contex
 - **Streaming** (on by default). The provider listens to `GET /sdk/v1/stream`. A `changed` notice polls at once, so a save in the admin reaches the service in well under a second. Notices that arrive during a poll queue one more poll. A dropped stream reconnects after 1 s, doubling to 30 s; 45 s without even a heartbeat counts as dropped; `401`/`403` stops streaming for good (polling carries on).
 - **Events.** A new snapshot emits `PROVIDER_CONFIGURATION_CHANGED` with the keys of flags added, removed or changed (a segment-only change emits it with no keys).
 
+## Usage reports
+
+The provider counts each lookup of a flag in its snapshot, by flag and served variation, and posts the counts to `POST /sdk/v1/usage` every `UsageInterval` (60 s) and once on shutdown. The admin uses them to show which flags are still read and which only ever serve one value.
+
+- Counts only: no context, no targeting keys, no values.
+- Counting is lock-free and never slows a lookup. Unknown flags and lookups before the first snapshot aren't counted; a served default (type mismatch) counts as no variation.
+- At most 1,000 distinct (flag, variation) pairs are kept between reports.
+- A network error, timeout or `5xx` keeps the counts for the next report; a `4xx` drops them. Reporting never throws into your code.
+- `SendUsage = false` turns it off.
+
 ## When things go wrong
 
 | What happens | What the provider does |
@@ -63,7 +73,9 @@ var newCheckout = await flags.GetBooleanValueAsync("new-checkout", false, contex
 | `ServerKey` | (required) | The environment's server key (`sbs_…`) |
 | `PollInterval` | 30 s | At least 1 s |
 | `Streaming` | `true` | Listen for change notices |
-| `RequestTimeout` | 10 s | Per snapshot request |
+| `RequestTimeout` | 10 s | Per snapshot or usage request |
+| `SendUsage` | `true` | Report flag usage counts |
+| `UsageInterval` | 60 s | At least 1 s |
 | `HttpClient` | one the provider owns | Bring your own (for example from `IHttpClientFactory`) |
 | `TimeProvider` | system clock | For tests |
 

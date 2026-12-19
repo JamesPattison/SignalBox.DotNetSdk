@@ -6,6 +6,7 @@ using OpenFeature.Model;
 using Pattisoft.Signalbox.Server.Evaluation;
 using Pattisoft.Signalbox.Server.Http;
 using Pattisoft.Signalbox.Server.Refresh;
+using Pattisoft.Signalbox.Server.Usage;
 using Signalbox.Evaluation;
 using Signalbox.Evaluation.Model;
 
@@ -33,6 +34,8 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
     private bool _disposed;
     private readonly Poller _poller;
     private readonly ChangeListener? _listener;
+    private readonly UsageCounter? _usageCounter;
+    private readonly UsageReporter? _usage;
     private readonly List<Task> _background = [];
     private volatile SnapshotState? _current;
     private bool _stale;
@@ -48,6 +51,13 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
         _time = options.TimeProvider ?? TimeProvider.System;
         _snapshots = new SnapshotClient(_http, options.BaseUrl, options.ServerKey, options.RequestTimeout, _time);
         _poller = new Poller(options.PollInterval, _time, PollAsync);
+        if (options.SendUsage)
+        {
+            _usageCounter = new UsageCounter();
+            _usage = new UsageReporter(
+                _usageCounter, new UsageClient(_http, options.BaseUrl, options.ServerKey, options.RequestTimeout, _time), options.UsageInterval, _time);
+        }
+
         _listener = options.Streaming
             ? new ChangeListener(_http, options.BaseUrl, options.ServerKey, _time, () => _current?.Snapshot.Version, _poller.RequestPoll)
             : null;
@@ -125,7 +135,14 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
                 return ResultMapper.Error(flagKey, defaultValue, ErrorType.TargetingKeyMissing);
             }
 
-            return ResultMapper.ToDetails(_evaluator.Evaluate(current.Snapshot, flagKey, evalContext), defaultValue, read);
+            var result = _evaluator.Evaluate(current.Snapshot, flagKey, evalContext);
+            var details = ResultMapper.ToDetails(result, defaultValue, read);
+            if (_usageCounter is not null && current.Snapshot.Flags.ContainsKey(flagKey))
+            {
+                _usageCounter.Count(flagKey, details.ErrorType == ErrorType.None ? result.VariationIndex : null);
+            }
+
+            return details;
         }
         catch (Exception)
         {
@@ -164,6 +181,11 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
             if (_listener is not null)
             {
                 _background.Add(Task.Run(() => _listener.RunAsync(stopping), CancellationToken.None));
+            }
+
+            if (_usage is not null)
+            {
+                _background.Add(Task.Run(() => _usage.RunAsync(stopping), CancellationToken.None));
             }
         }
     }
@@ -242,5 +264,9 @@ public sealed class SignalboxServerProvider : FeatureProvider, IAsyncDisposable
         }
 
         await Task.WhenAll(background).ConfigureAwait(false);
+        if (_usage is not null)
+        {
+            await _usage.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+        }
     }
 }

@@ -6,6 +6,12 @@ All notable changes to `Pattisoft.Signalbox.Server` are recorded here. The forma
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+### Added
+
+- Flag usage: the provider counts lookups by flag and served variation, lock-free, and posts them to `POST /sdk/v1/usage` every `UsageInterval` (default 60 s) and once on shutdown. Counts only, never context; at most 1,000 pairs; kept on network errors and `5xx`, dropped on `4xx`. `SendUsage = false` turns it off. Needs Signalbox API 0.8.0. (#0005)
+
 ## [0.1.1] - 2026-12-19
 
 ### Fixed
