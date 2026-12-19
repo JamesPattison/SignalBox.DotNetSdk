@@ -6,6 +6,12 @@ All notable changes to `Pattisoft.Signalbox.Server` are recorded here. The forma
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-19
+
+### Fixed
+
+- A flag read more than 1,000,000 times between reports is reported as 1,000,000 instead of making the API refuse the whole report, which marked busy flags unused. Pair with Signalbox API 0.8.0, whose usage endpoint takes the largest report (500 entries) the SDK sends. (#0006)
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

@@ -12,6 +12,9 @@ internal sealed class UsageCounter
 {
     private const int MaxEntries = 1_000;
 
+    /// <summary>The largest count the API accepts in one entry; a report with a larger one is refused whole.</summary>
+    private const long MaxCount = 1_000_000;
+
     private ConcurrentDictionary<(string Key, int? Variation), StrongBox<long>> _entries = new();
     private int _size;
 
@@ -36,12 +39,12 @@ internal sealed class UsageCounter
         Interlocked.Add(ref box.Value, by);
     }
 
-    /// <summary>Returns every count and starts counting afresh.</summary>
+    /// <summary>Returns every count, each capped at 1,000,000, and starts counting afresh.</summary>
     public IReadOnlyList<UsageEntry> Take()
     {
         var taken = Interlocked.Exchange(ref _entries, new ConcurrentDictionary<(string Key, int? Variation), StrongBox<long>>());
         Interlocked.Exchange(ref _size, 0);
-        return [.. taken.Select(pair => new UsageEntry(pair.Key.Key, pair.Key.Variation, Interlocked.Read(ref pair.Value.Value))).Where(entry => entry.Count > 0)];
+        return [.. taken.Select(pair => new UsageEntry(pair.Key.Key, pair.Key.Variation, Math.Min(Interlocked.Read(ref pair.Value.Value), MaxCount))).Where(entry => entry.Count > 0)];
     }
 
     /// <summary>Adds counts back after a report that may not have arrived.</summary>

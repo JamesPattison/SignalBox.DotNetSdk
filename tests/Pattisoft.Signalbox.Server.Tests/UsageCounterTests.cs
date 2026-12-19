@@ -22,6 +22,20 @@ public sealed class UsageCounterTests
     }
 
     [Test]
+    public void Take_WithCountOverTheApiLimit_ShouldCapItAtOneMillion()
+    {
+        // Arrange
+        var counter = new UsageCounter();
+        counter.Count("busy-flag", 0, 2_500_000);
+
+        // Act
+        var entries = counter.Take();
+
+        // Assert
+        entries.Should().ContainSingle().Which.Count.Should().Be(1_000_000, "the API refuses a whole report with any count over 1,000,000");
+    }
+
+    [Test]
     public void Counter_BeyondCap_ShouldDropNewEntries()
     {
         // Arrange
